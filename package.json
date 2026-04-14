@@ -1,0 +1,9 @@
+{
+  "name": "colorado",
+  "version": "1.0.0",
+  "description": "Quake 1 DEM demo viewer",
+  "private": true,
+  "scripts": {
+    "start": "node server.js"
+  }
+}

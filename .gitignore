@@ -1,0 +1,10 @@
+node_modules/
+package-lock.json
+*.pak
+*.PAK
+*.bsp
+*.dem
+*.mdl
+.DS_Store
+Thumbs.db
+.claude/

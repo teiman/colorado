@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Colorado - Quake DEM Editor</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #1a1a1a; color: #ccc; font-family: monospace; overflow: hidden; }
+    #toolbar {
+      position: fixed; top: 0; left: 0; right: 0; height: 32px;
+      background: #2a2a2a; border-bottom: 1px solid #444;
+      display: flex; align-items: center; padding: 0 8px; gap: 8px; z-index: 10;
+    }
+    #toolbar button {
+      background: #444; color: #ccc; border: 1px solid #555; padding: 2px 10px;
+      cursor: pointer; font-family: monospace; font-size: 12px;
+    }
+    #toolbar button:hover { background: #555; }
+    #toolbar select {
+      background: #444; color: #ccc; border: 1px solid #555; padding: 2px 6px;
+      font-family: monospace; font-size: 12px;
+    }
+    #toolbar input[type="range"] { accent-color: #4af; }
+    #toolbar #dem-frame { font-size: 11px; color: #aaa; }
+    #toolbar #fps { font-size: 11px; color: #6f6; }
+    #toolbar #status { margin-left: auto; font-size: 11px; color: #888; }
+    #gl-canvas {
+      position: fixed; top: 32px; left: 0;
+      width: 100%; height: calc(100vh - 32px);
+    }
+    #drop-overlay {
+      position: fixed; top: 32px; left: 0; right: 0; bottom: 0;
+      background: rgba(0,100,200,0.15); border: 3px dashed #4af;
+      display: none; align-items: center; justify-content: center;
+      font-size: 24px; color: #4af; z-index: 5; pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="toolbar">
+    <select id="map-select"><option value="">Cargando mapas...</option></select>
+    <button id="btn-open">Abrir fichero</button>
+    <span id="dem-controls" style="display:none">
+      <button id="btn-play">Play</button>
+      <input id="dem-slider" type="range" min="0" max="1" value="0" step="1" style="width:200px;vertical-align:middle">
+      <span id="dem-frame">0/0</span>
+    </span>
+    <label style="font-size:11px;cursor:pointer"><input type="checkbox" id="chk-lightmap" checked> Lightmaps</label>
+    <span id="fps">-- fps</span>
+    <span id="status">Iniciando...</span>
+  </div>
+  <canvas id="gl-canvas"></canvas>
+  <div id="drop-overlay">Soltar fichero aqui</div>
+
+  <input type="file" id="file-input" accept=".pak,.dem,.bsp" style="display:none">
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
