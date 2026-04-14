@@ -5,11 +5,11 @@
 
 import { listPakEntries, extractPakEntry, findPakEntry } from './pak-reader.js';
 import { parseBSP } from './bsp-parser.js';
-import { buildBSPMesh, textureToRGBA } from './bsp-mesh.js';
+import { buildBSPMesh, buildSubmodelMesh, textureToRGBA } from './bsp-mesh.js';
 import { GLRenderer } from './gl-renderer.js';
 import { Camera } from './camera.js';
 import { DemPlayer } from './dem-player.js';
-import { EntityRenderer } from './entity-renderer.js';
+import { EntityRenderer, entityModelMatrix } from './entity-renderer.js';
 import { ParticleEngine } from './particle-engine.js';
 import { TE } from './protocol-parser.js';
 
@@ -321,6 +321,19 @@ function uploadBSP(bsp) {
 
   renderer.uploadMesh(mesh, texMap);
 
+  // Build and upload BSP submodels (*1, *2, etc. — doors, platforms, lifts)
+  for (let i = 1; i < bsp.models.length; i++) {
+    const smMesh = buildSubmodelMesh(bsp, i);
+    if (smMesh) {
+      for (const group of smMesh.groups) {
+        const tex = bsp.textures[group.texIndex];
+        const rgba = textureToRGBA(tex);
+        if (rgba) renderer.uploadTextureIfNeeded(group.texIndex, tex.width, tex.height, rgba);
+      }
+      renderer.uploadSubmodel(`*${i}`, smMesh);
+    }
+  }
+
   const spawn = findSpawnPoint(bsp.entities);
   if (spawn) {
     camera.pos[0] = spawn[0];
@@ -433,7 +446,8 @@ function frame(now) {
       }
     }
 
-    entityRenderer.render(viewProj, state.entities, state.modelPrecache, state.viewEntity, entLerp, entT);
+    const skipEntity = followDemo ? state.viewEntity : 0;
+    entityRenderer.render(viewProj, state.entities, state.modelPrecache, skipEntity, entLerp, entT);
 
     // Process temp entity events → particle effects
     for (const evt of state.tempEvents) {
@@ -487,6 +501,48 @@ function frame(now) {
         if (!activeTrails.has(num)) prevTrailPos.delete(num);
       }
     }
+  }
+
+  // Render BSP submodel entities (doors, platforms, lifts, triggers)
+  if (demPlayer && demPlayer.state && demPlayer.state.entities.size > 0) {
+    const state = demPlayer.state;
+    for (const [num, ent] of state.entities) {
+      if (!ent.active || ent.modelindex <= 0) continue;
+      const modelPath = state.modelPrecache[ent.modelindex];
+      if (!modelPath || modelPath[0] !== '*') continue;
+
+      // Interpolate if lerp data available
+      let origin = ent.origin;
+      let angles = ent.angles;
+      const snap = entLerp.get(num);
+      if (snap && demPlayer.playing) {
+        const span = camCurr.time - camPrev.time;
+        const t = span > 0.001
+          ? Math.max(0, Math.min(1, (demPlayer.playbackTime - camPrev.time) / span))
+          : 1;
+        const p = snap.prev, c = snap.curr;
+        origin = [
+          p[0] + (c[0] - p[0]) * t,
+          p[1] + (c[1] - p[1]) * t,
+          p[2] + (c[2] - p[2]) * t,
+        ];
+        angles = new Array(3);
+        for (let i = 0; i < 3; i++) {
+          let da = c[3 + i] - p[3 + i];
+          if (da > 180) da -= 360;
+          if (da < -180) da += 360;
+          angles[i] = p[3 + i] + da * t;
+        }
+      }
+
+      const mat = entityModelMatrix(origin, angles);
+      renderer.renderSubmodel(viewProj, modelPath, mat);
+    }
+  }
+
+  // Render static entities (torches, armor, ammo, etc.)
+  if (demPlayer && demPlayer.state && demPlayer.state.staticEntities.length > 0) {
+    entityRenderer.renderStatic(viewProj, demPlayer.state.staticEntities, demPlayer.state.modelPrecache);
   }
 
   // Update & render particles

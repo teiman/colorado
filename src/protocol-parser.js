@@ -140,6 +140,7 @@ export class DemoState {
     this.levelName = '';
     this.maxClients = 0;
     this.tempEvents = [];        // temp entity events this frame: { type, pos }
+    this.staticEntities = [];    // permanent entities from svc_spawnstatic
   }
 
   getOrCreateEntity(num) {
@@ -422,9 +423,12 @@ export function parseFrameMessages(view, offset, length, state) {
         state.baselines.set(num, bl);
         break;
       }
-      case SVC.SPAWNSTATIC:
-        parseBaselineCorrect(msg); // just consume bytes
+      case SVC.SPAWNSTATIC: {
+        const se = parseBaselineCorrect(msg);
+        se.active = true;
+        state.staticEntities.push(se);
         break;
+      }
       case SVC.TEMP_ENTITY:
         parseTempEntity(msg, state);
         break;

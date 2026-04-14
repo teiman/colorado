@@ -259,6 +259,40 @@ export class EntityRenderer {
     gl.enable(gl.CULL_FACE);
   }
 
+  /**
+   * Render static entities (from svc_spawnstatic). Always visible, no interpolation.
+   */
+  renderStatic(viewProjMatrix, staticEntities, modelPrecache) {
+    if (staticEntities.length === 0) return;
+    const gl = this.gl;
+
+    gl.useProgram(this.program);
+    gl.uniformMatrix4fv(this.uViewProj, false, viewProjMatrix);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(this.uTexture, 0);
+    gl.disable(gl.CULL_FACE);
+
+    for (const ent of staticEntities) {
+      if (ent.modelindex <= 0) continue;
+      const modelPath = modelPrecache[ent.modelindex];
+      if (!modelPath || !modelPath.endsWith('.mdl')) continue;
+
+      const gpuModel = this.models.get(modelPath);
+      if (!gpuModel) continue;
+
+      const frameData = gpuModel.getFrame(ent.frame);
+      const modelMatrix = entityModelMatrix(ent.origin, ent.angles);
+
+      gl.uniformMatrix4fv(this.uModel, false, modelMatrix);
+      gl.bindTexture(gl.TEXTURE_2D, gpuModel.texture || this.fallbackTex);
+      gl.bindVertexArray(frameData.vao);
+      gl.drawElements(gl.TRIANGLES, frameData.indexCount, gl.UNSIGNED_SHORT, 0);
+    }
+
+    gl.bindVertexArray(null);
+    gl.enable(gl.CULL_FACE);
+  }
+
   dispose() {
     for (const m of this.models.values()) m.dispose();
     this.models.clear();
@@ -273,7 +307,7 @@ export class EntityRenderer {
  *   glRotatef(-pitch, 0, 1, 0)  -- around Y (negated)
  *   glRotatef(roll,   1, 0, 0)  -- around X
  */
-function entityModelMatrix(origin, angles) {
+export function entityModelMatrix(origin, angles) {
   const yaw   =  angles[1] * DEG2RAD;
   const pitch = -angles[0] * DEG2RAD; // negated like Quake
   const roll  =  angles[2] * DEG2RAD;

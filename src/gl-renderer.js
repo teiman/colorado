@@ -11,6 +11,7 @@ const VERT_SRC = `#version 300 es
 precision highp float;
 
 uniform mat4 u_viewProj;
+uniform mat4 u_model;
 
 layout(location = 0) in vec3 a_position;
 layout(location = 1) in vec2 a_texCoord;
@@ -22,7 +23,7 @@ out vec2 v_lmCoord;
 void main() {
   v_texCoord = a_texCoord;
   v_lmCoord = a_lmCoord;
-  gl_Position = u_viewProj * vec4(a_position, 1.0);
+  gl_Position = u_viewProj * u_model * vec4(a_position, 1.0);
 }
 `;
 
@@ -97,6 +98,8 @@ function createFallbackTexture(gl) {
   return uploadTexture(gl, 1, 1, new Uint8Array([128, 128, 128, 255]));
 }
 
+const IDENTITY_MAT4 = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
+
 export class GLRenderer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -112,6 +115,7 @@ export class GLRenderer {
 
     this.program = null;
     this.uViewProj = null;
+    this.uModel = null;
     this.uTexture = null;
     this.uLightmap = null;
     this.uLightmapEnabled = null;
@@ -121,6 +125,7 @@ export class GLRenderer {
     this.lightmapTex = null;
     this.fallbackTex = null;
     this.totalTriangles = 0;
+    this.submodels = new Map(); // "*N" -> { groups: [{vao, ibo, indexCount, texIndex}] }
 
     this._init();
   }
@@ -130,6 +135,7 @@ export class GLRenderer {
 
     this.program = createProgram(gl, VERT_SRC, FRAG_SRC);
     this.uViewProj = gl.getUniformLocation(this.program, 'u_viewProj');
+    this.uModel = gl.getUniformLocation(this.program, 'u_model');
     this.uTexture = gl.getUniformLocation(this.program, 'u_texture');
     this.uLightmap = gl.getUniformLocation(this.program, 'u_lightmap');
     this.uLightmapEnabled = gl.getUniformLocation(this.program, 'u_lightmapEnabled');
@@ -206,10 +212,12 @@ export class GLRenderer {
 
   render(viewProjMatrix) {
     const gl = this.gl;
+    const IDENTITY = IDENTITY_MAT4;
 
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.useProgram(this.program);
     gl.uniformMatrix4fv(this.uViewProj, false, viewProjMatrix);
+    gl.uniformMatrix4fv(this.uModel, false, IDENTITY);
 
     // Bind lightmap atlas to TEXTURE1
     gl.activeTexture(gl.TEXTURE1);
@@ -230,6 +238,90 @@ export class GLRenderer {
     }
 
     gl.bindVertexArray(null);
+  }
+
+  /**
+   * Upload a texture by index if not already present.
+   */
+  uploadTextureIfNeeded(texIndex, width, height, rgba) {
+    if (this.gpuTextures.has(texIndex)) return;
+    this.gpuTextures.set(texIndex, uploadTexture(this.gl, width, height, rgba));
+  }
+
+  /**
+   * Upload a BSP submodel mesh. Call after uploadMesh so textures are ready.
+   * @param {string} name - e.g. "*1"
+   * @param {object} mesh - from buildSubmodelMesh()
+   */
+  uploadSubmodel(name, mesh) {
+    const gl = this.gl;
+    const STRIDE = 7 * 4;
+    const groups = [];
+
+    for (const group of mesh.groups) {
+      const vao = gl.createVertexArray();
+      gl.bindVertexArray(vao);
+
+      const vbo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+      gl.bufferData(gl.ARRAY_BUFFER, group.vertexData, gl.STATIC_DRAW);
+
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, STRIDE, 0);
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(1, 2, gl.FLOAT, false, STRIDE, 12);
+      gl.enableVertexAttribArray(2);
+      gl.vertexAttribPointer(2, 2, gl.FLOAT, false, STRIDE, 20);
+
+      const ibo = gl.createBuffer();
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, group.indexData, gl.STATIC_DRAW);
+
+      gl.bindVertexArray(null);
+      groups.push({ vao, vbo, ibo, indexCount: group.indexCount, texIndex: group.texIndex });
+    }
+
+    // Submodel lightmap atlas (separate from world)
+    let lmTex = null;
+    if (mesh.lightmapAtlas) {
+      const lm = mesh.lightmapAtlas;
+      lmTex = uploadTexture(gl, lm.atlasSize, lm.atlasSize, lm.atlasData, { repeat: false, smooth: true });
+    }
+
+    this.submodels.set(name, { groups, lmTex });
+  }
+
+  /**
+   * Render a BSP submodel at a given model matrix.
+   */
+  renderSubmodel(viewProjMatrix, name, modelMatrix) {
+    const sm = this.submodels.get(name);
+    if (!sm) return;
+    const gl = this.gl;
+
+    gl.useProgram(this.program);
+    gl.uniformMatrix4fv(this.uViewProj, false, viewProjMatrix);
+    gl.uniformMatrix4fv(this.uModel, false, modelMatrix);
+    gl.uniform1f(this.uLightmapEnabled, this.lightmapEnabled ? 1.0 : 0.0);
+    gl.uniform1i(this.uTexture, 0);
+    gl.uniform1i(this.uLightmap, 1);
+
+    // Bind submodel lightmap (or fallback)
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, sm.lmTex || this.lightmapTex || this.fallbackTex);
+
+    gl.activeTexture(gl.TEXTURE0);
+
+    for (const group of sm.groups) {
+      const tex = this.gpuTextures.get(group.texIndex) || this.fallbackTex;
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.bindVertexArray(group.vao);
+      gl.drawElements(gl.TRIANGLES, group.indexCount, gl.UNSIGNED_INT, 0);
+    }
+
+    gl.bindVertexArray(null);
+    // Reset model matrix to identity
+    gl.uniformMatrix4fv(this.uModel, false, IDENTITY_MAT4);
   }
 
   resize() {
@@ -258,6 +350,15 @@ export class GLRenderer {
       gl.deleteTexture(this.lightmapTex);
       this.lightmapTex = null;
     }
+    for (const sm of this.submodels.values()) {
+      for (const g of sm.groups) {
+        gl.deleteVertexArray(g.vao);
+        gl.deleteBuffer(g.vbo);
+        gl.deleteBuffer(g.ibo);
+      }
+      if (sm.lmTex) gl.deleteTexture(sm.lmTex);
+    }
+    this.submodels.clear();
     this.drawGroups = [];
     this.gpuTextures.clear();
     this.totalTriangles = 0;

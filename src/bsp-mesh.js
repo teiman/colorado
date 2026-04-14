@@ -174,6 +174,112 @@ export function buildBSPMesh(bsp) {
 }
 
 /**
+ * Build mesh for a BSP submodel (doors, platforms, etc.).
+ * Same pipeline as world mesh but for a specific model index.
+ * Submodels get their own lightmap atlas.
+ */
+export function buildSubmodelMesh(bsp, modelIndex) {
+  const model = bsp.models[modelIndex];
+  if (!model) return null;
+
+  const facesByTex = new Map();
+  const firstFace = model.firstFace;
+  const numFaces = model.numFaces;
+  const allFaceIndices = [];
+
+  for (let fi = firstFace; fi < firstFace + numFaces; fi++) {
+    const face = bsp.faces[fi];
+    if (face.numEdges < 3) continue;
+
+    const ti = bsp.texinfo[face.texinfo];
+    if (ti.flags & 1) continue;
+
+    const tex = bsp.textures[ti.miptex];
+    if (!tex) continue;
+
+    const texKey = ti.miptex;
+    if (!facesByTex.has(texKey)) facesByTex.set(texKey, []);
+    facesByTex.get(texKey).push(fi);
+    allFaceIndices.push(fi);
+  }
+
+  if (allFaceIndices.length === 0) return null;
+
+  const lightmapAtlas = buildLightmapAtlas(bsp, allFaceIndices);
+  const atlasSize = lightmapAtlas.atlasSize;
+
+  const groups = [];
+  let totalTriangles = 0;
+
+  for (const [texIndex, faceIndices] of facesByTex) {
+    const tex = bsp.textures[texIndex];
+    const texW = tex ? tex.width : 64;
+    const texH = tex ? tex.height : 64;
+
+    const positions = [];
+    const uvs = [];
+    const indices = [];
+    let vertCount = 0;
+
+    for (const fi of faceIndices) {
+      const face = bsp.faces[fi];
+      const ti = bsp.texinfo[face.texinfo];
+      const verts = getFaceVertices(bsp, face);
+      const baseVert = vertCount;
+
+      const atlasInfo = lightmapAtlas.faceAtlasInfo.get(fi);
+
+      const rawST = [];
+      for (const v of verts) {
+        const s = ti.vecs[0][0] * v[0] + ti.vecs[0][1] * v[1] + ti.vecs[0][2] * v[2] + ti.vecs[0][3];
+        const t = ti.vecs[1][0] * v[0] + ti.vecs[1][1] * v[1] + ti.vecs[1][2] * v[2] + ti.vecs[1][3];
+        rawST.push([s, t]);
+      }
+
+      for (let vi = 0; vi < verts.length; vi++) {
+        const v = verts[vi];
+        const [s, t] = texCoord(v, ti, texW, texH);
+
+        let lmU = 0.5 / atlasSize, lmV = 0.5 / atlasSize;
+        if (atlasInfo) {
+          const localU = (rawST[vi][0] / 16 - atlasInfo.bmins) / atlasInfo.w;
+          const localV = (rawST[vi][1] / 16 - atlasInfo.bmint) / atlasInfo.h;
+          lmU = (atlasInfo.x + localU * atlasInfo.w + 0.5) / atlasSize;
+          lmV = (atlasInfo.y + localV * atlasInfo.h + 0.5) / atlasSize;
+        }
+
+        positions.push(v[0], v[1], v[2]);
+        uvs.push(s, t, lmU, lmV);
+        vertCount++;
+      }
+
+      for (let i = 1; i < verts.length - 1; i++) {
+        indices.push(baseVert, baseVert + i, baseVert + i + 1);
+      }
+    }
+
+    const stride = 7;
+    const vertexData = new Float32Array(vertCount * stride);
+    for (let i = 0; i < vertCount; i++) {
+      vertexData[i * stride]     = positions[i * 3];
+      vertexData[i * stride + 1] = positions[i * 3 + 1];
+      vertexData[i * stride + 2] = positions[i * 3 + 2];
+      vertexData[i * stride + 3] = uvs[i * 4];
+      vertexData[i * stride + 4] = uvs[i * 4 + 1];
+      vertexData[i * stride + 5] = uvs[i * 4 + 2];
+      vertexData[i * stride + 6] = uvs[i * 4 + 3];
+    }
+
+    const indexData = new Uint32Array(indices);
+    totalTriangles += (indices.length / 3) | 0;
+
+    groups.push({ texIndex, vertexData, indexData, vertexCount: vertCount, indexCount: indices.length });
+  }
+
+  return { groups, totalTriangles, lightmapAtlas };
+}
+
+/**
  * Convert palette-indexed texture pixels to RGBA for GPU upload.
  */
 export function textureToRGBA(tex) {
