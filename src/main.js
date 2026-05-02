@@ -97,7 +97,7 @@ async function init() {
   if (mapSelect.options.length > 0 && mapSelect.options[0].value) {
     await loadMapFromServer(mapSelect.options[0].value);
   } else {
-    setStatus('Arrastra un .PAK, .BSP o .DEM aqui');
+    setStatus('Drag a .PAK, .BSP or .DEM here');
   }
 }
 
@@ -119,14 +119,14 @@ mapSelect.addEventListener('change', () => {
 });
 
 async function loadMapFromServer(mapPath) {
-  setStatus(`Cargando ${mapPath}...`);
+  setStatus(`Loading ${mapPath}...`);
   try {
     const res = await fetch(`/api/pak0/${mapPath}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const buffer = await res.arrayBuffer();
     loadBSP(buffer, mapPath);
   } catch (e) {
-    setStatus('Error cargando mapa: ' + e.message);
+    setStatus('Error loading map:' + e.message);
     console.error(e);
   }
 }
@@ -246,7 +246,7 @@ document.addEventListener('drop', e => {
 
 async function handleFile(file) {
   const name = file.name.toLowerCase();
-  setStatus(`Cargando ${file.name}...`);
+  setStatus(`Loading ${file.name}...`);
   const buffer = await file.arrayBuffer();
 
   if (name.endsWith('.bsp')) {
@@ -258,14 +258,14 @@ async function handleFile(file) {
   } else if (name.endsWith('.dem')) {
     loadDEM(buffer, file.name);
   } else {
-    setStatus('Formato no soportado. Usa .bsp, .pak o .dem');
+    setStatus('Unsupported format. Use .bsp, .pak or .dem');
   }
 }
 
 function loadBSP(buffer, filename) {
   try {
     const bsp = parseBSP(buffer);
-    setStatus(`${filename} - ${bsp.faces.length} faces, ${bsp.textures.length} texturas`);
+    setStatus(`${filename} - ${bsp.faces.length} faces, ${bsp.textures.length} textures`);
     uploadBSP(bsp);
   } catch (e) {
     setStatus('Error: ' + e.message);
@@ -277,7 +277,7 @@ function loadPAK(buffer, filename) {
   const entries = listPakEntries(buffer);
   const bspFiles = entries.filter(e => e.name.toLowerCase().endsWith('.bsp'));
   if (bspFiles.length === 0) {
-    setStatus(`PAK: ${filename} - ${entries.length} ficheros, sin mapas BSP`);
+    setStatus(`PAK: ${filename} - ${entries.length} files, no BSP maps`);
     return;
   }
   const bspBuffer = extractPakEntry(buffer, bspFiles[0]);
@@ -288,7 +288,7 @@ function loadDEM(buffer, filename) {
   try {
     const info = demPlayer.load(buffer);
     if (!info.mapPath) {
-      setStatus(`DEM: ${filename} - ${info.totalFrames} frames, mapa no encontrado`);
+      setStatus(`DEM: ${filename} - ${info.totalFrames} frames, map not found`);
       return;
     }
 
@@ -300,7 +300,7 @@ function loadDEM(buffer, filename) {
       entityRenderer.preloadModels(demPlayer.state.modelPrecache);
     }
   } catch (e) {
-    setStatus('Error DEM: ' + e.message);
+    setStatus('DEM error:' + e.message);
     console.error(e);
   }
 }
@@ -347,7 +347,7 @@ function uploadBSP(bsp) {
     camera.pos[2] = (m.mins[2] + m.maxs[2]) / 2;
   }
 
-  setStatus(`${mesh.totalTriangles} tris, ${mesh.groups.length} grupos`);
+  setStatus(`${mesh.totalTriangles} tris, ${mesh.groups.length} groups`);
   if (!running) startLoop();
 }
 
@@ -376,6 +376,12 @@ function startLoop() {
   frameCount = 0;
   fpsAccum = 0;
   requestAnimationFrame(frame);
+
+  const loadEl = document.getElementById('loading');
+  if (loadEl) {
+    loadEl.classList.add('done');
+    setTimeout(() => loadEl.remove(), 500);
+  }
 }
 
 function frame(now) {

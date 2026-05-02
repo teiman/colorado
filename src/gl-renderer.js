@@ -111,7 +111,7 @@ export class GLRenderer {
       powerPreference: 'high-performance',
     });
 
-    if (!this.gl) throw new Error('WebGL2 no disponible');
+    if (!this.gl) throw new Error('WebGL2 not available');
 
     this.program = null;
     this.uViewProj = null;

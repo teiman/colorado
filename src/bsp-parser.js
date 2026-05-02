@@ -286,13 +286,13 @@ function parseEntities(lump) {
  */
 export function parseBSP(buffer) {
   if (buffer.byteLength < 4 + HEADER_LUMPS * 8) {
-    throw new Error('BSP: fichero demasiado pequeño');
+    throw new Error('BSP: file too small');
   }
 
   const view = new DataView(buffer);
   const version = view.getInt32(0, true);
   if (version !== BSP_VERSION) {
-    throw new Error(`BSP: version ${version} no soportada (esperada ${BSP_VERSION})`);
+    throw new Error(`BSP: version ${version} not supported (expected ${BSP_VERSION})`);
   }
 
   const lumps = {};

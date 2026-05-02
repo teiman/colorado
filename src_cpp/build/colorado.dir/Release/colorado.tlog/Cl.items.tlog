@@ -1,0 +1,13 @@
+D:\code\colorado\src_cpp\main.cpp;D:\code\colorado\src_cpp\build\colorado.dir\Release\main.obj
+D:\code\colorado\src_cpp\gl_renderer.cpp;D:\code\colorado\src_cpp\build\colorado.dir\Release\gl_renderer.obj
+D:\code\colorado\src_cpp\bsp_parser.cpp;D:\code\colorado\src_cpp\build\colorado.dir\Release\bsp_parser.obj
+D:\code\colorado\src_cpp\bsp_mesh.cpp;D:\code\colorado\src_cpp\build\colorado.dir\Release\bsp_mesh.obj
+D:\code\colorado\src_cpp\lightmap_atlas.cpp;D:\code\colorado\src_cpp\build\colorado.dir\Release\lightmap_atlas.obj
+D:\code\colorado\src_cpp\mdl_parser.cpp;D:\code\colorado\src_cpp\build\colorado.dir\Release\mdl_parser.obj
+D:\code\colorado\src_cpp\dem_parser.cpp;D:\code\colorado\src_cpp\build\colorado.dir\Release\dem_parser.obj
+D:\code\colorado\src_cpp\protocol_parser.cpp;D:\code\colorado\src_cpp\build\colorado.dir\Release\protocol_parser.obj
+D:\code\colorado\src_cpp\dem_player.cpp;D:\code\colorado\src_cpp\build\colorado.dir\Release\dem_player.obj
+D:\code\colorado\src_cpp\camera.cpp;D:\code\colorado\src_cpp\build\colorado.dir\Release\camera.obj
+D:\code\colorado\src_cpp\entity_renderer.cpp;D:\code\colorado\src_cpp\build\colorado.dir\Release\entity_renderer.obj
+D:\code\colorado\src_cpp\particle_engine.cpp;D:\code\colorado\src_cpp\build\colorado.dir\Release\particle_engine.obj
+D:\code\colorado\src_cpp\pak_reader.cpp;D:\code\colorado\src_cpp\build\colorado.dir\Release\pak_reader.obj

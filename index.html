@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <title>Colorado - Quake DEM Editor</title>
@@ -34,12 +34,26 @@
       display: none; align-items: center; justify-content: center;
       font-size: 24px; color: #4af; z-index: 5; pointer-events: none;
     }
+    #loading {
+      position: fixed; inset: 0; display: flex; align-items: center;
+      justify-content: center; flex-direction: column; gap: 18px;
+      background: #1a1a1a; z-index: 20; transition: opacity 0.4s;
+    }
+    #loading.done { opacity: 0; pointer-events: none; }
+    #loading span { color: #888; font: 14px/1 monospace; letter-spacing: 0.08em; }
+    .spinner {
+      width: 28px; height: 28px; border: 3px solid #333;
+      border-top-color: #aaa; border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
   </style>
 </head>
 <body>
+  <div id="loading"><div class="spinner"></div><span>Loading...</span></div>
   <div id="toolbar">
-    <select id="map-select"><option value="">Cargando mapas...</option></select>
-    <button id="btn-open">Abrir fichero</button>
+    <select id="map-select"><option value="">Loading maps...</option></select>
+    <button id="btn-open">Open file</button>
     <span id="dem-controls" style="display:none">
       <button id="btn-play">Play</button>
       <input id="dem-slider" type="range" min="0" max="1" value="0" step="1" style="width:200px;vertical-align:middle">
@@ -47,10 +61,10 @@
     </span>
     <label style="font-size:11px;cursor:pointer"><input type="checkbox" id="chk-lightmap" checked> Lightmaps</label>
     <span id="fps">-- fps</span>
-    <span id="status">Iniciando...</span>
+    <span id="status">Starting...</span>
   </div>
   <canvas id="gl-canvas"></canvas>
-  <div id="drop-overlay">Soltar fichero aqui</div>
+  <div id="drop-overlay">Drop file here</div>
 
   <input type="file" id="file-input" accept=".pak,.dem,.bsp" style="display:none">
 

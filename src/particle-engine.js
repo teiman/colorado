@@ -3,13 +3,13 @@
  *
  * Design:
  *  - Single pre-allocated Float32Array pool (zero GC pressure)
- *  - One GL_POINTS draw call per frame (no per-particle VAO/VBO swap)
+ *  - Instanced billboarded quads (one draw call, no GL_POINTS)
  *  - GPU-side size attenuation + alpha fade in shaders
  *  - Hybrid: CPU updates positions, GPU handles visual decay
  *
  * Particle types:
  *  - EXPLOSION: burst of orange/yellow sparks
- *  - SMOKE_TRAIL: gray smoke behind rockets/grenades
+ *  - SMOKE_TRAIL: dark gray smoke behind rockets/grenades
  *  - WIZ_TRAIL: green glowing trail for wizard spike
  */
 
@@ -25,7 +25,7 @@ const P_R = 8, P_G = 9, P_B = 10;
 const P_SIZE = 11;
 const P_GRAV = 12; // per-particle gravity multiplier (0 = floats, 1 = full gravity)
 
-// --- Shader: point sprites with distance attenuation ---
+// --- Shader: instanced billboarded quads ---
 
 const VERT_SRC = `#version 300 es
 precision highp float;
@@ -33,23 +33,34 @@ precision highp float;
 uniform mat4 u_viewProj;
 uniform vec2 u_screenSize;
 
-layout(location = 0) in vec3 a_position;
-layout(location = 1) in float a_life;    // 0..1 normalized remaining life
-layout(location = 2) in vec3 a_color;
-layout(location = 3) in float a_size;
+// Per-vertex (the unit quad)
+layout(location = 0) in vec2 a_quadPos;  // corners: -1..1
 
+// Per-instance
+layout(location = 1) in vec3 a_position;
+layout(location = 2) in float a_life;    // 0..1 normalized remaining life
+layout(location = 3) in vec3 a_color;
+layout(location = 4) in float a_size;
+
+out vec2 v_uv;
 out float v_alpha;
 out vec3 v_color;
 
 void main() {
-  gl_Position = u_viewProj * vec4(a_position, 1.0);
+  // Billboard: expand quad along camera right/up axes
+  vec4 clipCenter = u_viewProj * vec4(a_position, 1.0);
+  float dist = max(clipCenter.w, 1.0);
+  float halfSize = clamp(a_size * u_screenSize.y * 0.25 / dist, 0.5, 32.0);
 
-  // Distance-based size attenuation
-  float dist = gl_Position.w;
-  gl_PointSize = clamp(a_size * u_screenSize.y * 0.5 / max(dist, 1.0), 1.0, 64.0);
+  // Offset in clip space (pixels -> NDC)
+  vec2 pixelOffset = a_quadPos * halfSize;
+  vec2 ndcOffset = pixelOffset * 2.0 / u_screenSize;
 
-  // Fade out as life decreases
-  v_alpha = a_life * a_life; // quadratic fade for snappy disappearance
+  gl_Position = clipCenter;
+  gl_Position.xy += ndcOffset * clipCenter.w;
+
+  v_uv = a_quadPos; // -1..1
+  v_alpha = a_life * a_life; // quadratic fade
   v_color = a_color;
 }
 `;
@@ -57,15 +68,14 @@ void main() {
 const FRAG_SRC = `#version 300 es
 precision mediump float;
 
+in vec2 v_uv;
 in float v_alpha;
 in vec3 v_color;
 
 out vec4 fragColor;
 
 void main() {
-  // Soft circular point sprite
-  vec2 c = gl_PointCoord * 2.0 - 1.0;
-  float r2 = dot(c, c);
+  float r2 = dot(v_uv, v_uv);
   if (r2 > 1.0) discard;
 
   float soft = 1.0 - r2; // radial falloff
@@ -85,6 +95,10 @@ function compileShader(gl, type, source) {
   return s;
 }
 
+// Instance data layout: [x, y, z, life, r, g, b, size] = 8 floats = 32 bytes
+const INSTANCE_FLOATS = 8;
+const INSTANCE_STRIDE = INSTANCE_FLOATS * 4;
+
 export class ParticleEngine {
   constructor(gl) {
     this.gl = gl;
@@ -92,7 +106,7 @@ export class ParticleEngine {
     this.pool = new Float32Array(MAX_PARTICLES * FLOATS_PER_PARTICLE);
 
     // GPU upload buffer — only the live portion gets uploaded each frame
-    this.gpuBuf = new Float32Array(MAX_PARTICLES * 8); // x,y,z, life, r,g,b, size
+    this.gpuBuf = new Float32Array(MAX_PARTICLES * INSTANCE_FLOATS);
 
     this._initGL();
   }
@@ -112,28 +126,44 @@ export class ParticleEngine {
     this.uViewProj = gl.getUniformLocation(prog, 'u_viewProj');
     this.uScreenSize = gl.getUniformLocation(prog, 'u_screenSize');
 
-    // Single VBO, streamed each frame
     this.vao = gl.createVertexArray();
     gl.bindVertexArray(this.vao);
 
-    this.vbo = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
+    // Quad geometry: 4 vertices, 2 triangles via triangle strip
+    // Positions: -1,-1  1,-1  -1,1  1,1
+    const quadVerts = new Float32Array([-1,-1, 1,-1, -1,1, 1,1]);
+    this.quadVbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.quadVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, quadVerts, gl.STATIC_DRAW);
+
+    // location 0: a_quadPos (per-vertex)
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+    // Instance buffer (streamed each frame)
+    this.instanceVbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.instanceVbo);
     gl.bufferData(gl.ARRAY_BUFFER, this.gpuBuf.byteLength, gl.STREAM_DRAW);
 
-    // Stride: 8 floats = 32 bytes
-    // a_position: loc 0, 3 floats, offset 0
-    // a_life:     loc 1, 1 float,  offset 12
-    // a_color:    loc 2, 3 floats, offset 16
-    // a_size:     loc 3, 1 float,  offset 28
-    const STRIDE = 32;
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, STRIDE, 0);
+    // location 1: a_position (3 floats, offset 0)
     gl.enableVertexAttribArray(1);
-    gl.vertexAttribPointer(1, 1, gl.FLOAT, false, STRIDE, 12);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, INSTANCE_STRIDE, 0);
+    gl.vertexAttribDivisor(1, 1);
+
+    // location 2: a_life (1 float, offset 12)
     gl.enableVertexAttribArray(2);
-    gl.vertexAttribPointer(2, 3, gl.FLOAT, false, STRIDE, 16);
+    gl.vertexAttribPointer(2, 1, gl.FLOAT, false, INSTANCE_STRIDE, 12);
+    gl.vertexAttribDivisor(2, 1);
+
+    // location 3: a_color (3 floats, offset 16)
     gl.enableVertexAttribArray(3);
-    gl.vertexAttribPointer(3, 1, gl.FLOAT, false, STRIDE, 28);
+    gl.vertexAttribPointer(3, 3, gl.FLOAT, false, INSTANCE_STRIDE, 16);
+    gl.vertexAttribDivisor(3, 1);
+
+    // location 4: a_size (1 float, offset 28)
+    gl.enableVertexAttribArray(4);
+    gl.vertexAttribPointer(4, 1, gl.FLOAT, false, INSTANCE_STRIDE, 28);
+    gl.vertexAttribDivisor(4, 1);
 
     gl.bindVertexArray(null);
   }
@@ -273,7 +303,7 @@ export class ParticleEngine {
   }
 
   /**
-   * Render all live particles. Single draw call.
+   * Render all live particles. Single instanced draw call.
    */
   render(viewProjMatrix, screenWidth, screenHeight) {
     if (this.count === 0) return;
@@ -285,7 +315,7 @@ export class ParticleEngine {
     // Pack live particles into gpu buffer
     for (let i = 0; i < this.count; i++) {
       const src = i * FLOATS_PER_PARTICLE;
-      const dst = i * 8;
+      const dst = i * INSTANCE_FLOATS;
       gpu[dst]     = p[src + P_X];
       gpu[dst + 1] = p[src + P_Y];
       gpu[dst + 2] = p[src + P_Z];
@@ -300,25 +330,31 @@ export class ParticleEngine {
     gl.uniformMatrix4fv(this.uViewProj, false, viewProjMatrix);
     gl.uniform2f(this.uScreenSize, screenWidth, screenHeight);
 
-    // Additive blending
+    // Additive blending, no face culling (billboards face both ways)
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-    gl.depthMask(false); // don't write depth
+    gl.depthMask(false);
+    gl.disable(gl.CULL_FACE);
 
     gl.bindVertexArray(this.vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
-    // Upload only the live portion
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, gpu.subarray(0, this.count * 8));
-    gl.drawArrays(gl.POINTS, 0, this.count);
+
+    // Upload instance data (only live portion)
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.instanceVbo);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, gpu.subarray(0, this.count * INSTANCE_FLOATS));
+
+    // 4 verts per quad (triangle strip), N instances
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.count);
 
     gl.bindVertexArray(null);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
+    gl.enable(gl.CULL_FACE);
   }
 
   dispose() {
     const gl = this.gl;
-    gl.deleteBuffer(this.vbo);
+    gl.deleteBuffer(this.quadVbo);
+    gl.deleteBuffer(this.instanceVbo);
     gl.deleteVertexArray(this.vao);
     gl.deleteProgram(this.program);
   }

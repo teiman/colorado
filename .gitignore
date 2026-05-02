@@ -8,3 +8,15 @@ package-lock.json
 .DS_Store
 Thumbs.db
 .claude/
+demo*.html
+
+# Fluxite suggestions
+*.swp
+*~
+.cursor/
+.vscode/
+.idea/
+dist/
+.env
+*.log
+npm-debug.log*

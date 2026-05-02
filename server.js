@@ -7,9 +7,23 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
-const PORT = 8090;
+// Minimal .env loader (no dependencies)
+const ENV_PATH = path.join(__dirname, '.env');
+if (fs.existsSync(ENV_PATH)) {
+  for (const line of fs.readFileSync(ENV_PATH, 'utf8').split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed[0] === '#') continue;
+    const eq = trimmed.indexOf('=');
+    if (eq < 1) continue;
+    const key = trimmed.slice(0, eq).trim();
+    const val = trimmed.slice(eq + 1).trim();
+    if (!(key in process.env)) process.env[key] = val;
+  }
+}
+
+const PORT = parseInt(process.env.PORT, 10) || 8090;
 const STATIC_ROOT = __dirname;
-const PAK_PATH = 'D:\\quake\\ID1\\PAK0.PAK';
+const PAK_PATH = process.env.PAK_PATH || path.join(__dirname, 'PAK0.PAK');
 
 const MIME = {
   '.html': 'text/html',

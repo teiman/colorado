@@ -4,6 +4,12 @@
   "description": "Quake 1 DEM demo viewer",
   "private": true,
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "bundle": "node tools/bundle-demo.js",
+    "cpp:setup": "node tools/cpp-setup.js",
+    "cpp:build": "node tools/cpp-build.js",
+    "cpp:build:release": "node tools/cpp-build.js release",
+    "cpp:run": "node tools/cpp-run.js",
+    "cpp:clean": "node tools/cpp-clean.js"
   }
 }
